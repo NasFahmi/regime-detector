@@ -1,0 +1,44 @@
+{
+  "locked_at": "2026-12-09",
+  "target_symbol": "PAXGUSDT",
+  "mode": "gold_hybrid",
+  "timeframe": "5min",
+  "threshold_window_sessions": 252,
+  "model_a_efficiency": {
+    "strategy": "paxgusdt_standalone",
+    "architecture": "logreg_l2_trimmed",
+    "n_features": 9,
+    "artifact": "outputs/artifacts/paxgusdt_efficiency_model.joblib",
+    "locked_oos_period": ["2026-08-17", "2026-11-30"],
+    "locked_oos_metrics": {
+      "n_oos": 317,
+      "accuracy": 0.3722,
+      "macro_f1": 0.3623,
+      "spearman_rho": 0.1301,
+      "spearman_p": 0.0205,
+      "tertile_spread": 0.03004,
+      "ece": 0.0221,
+      "best_baseline_acc": 0.3438
+    }
+  },
+  "model_b_volatility": {
+    "strategy": "gold_cluster_uniform",
+    "training_pool": ["XAUUSD", "PAXGUSDT", "XAUUSDT", "XAUTUSDT"],
+    "training_rows_purged": 5110,
+    "normalization": "PerPairNormalizer (StandardScaler per pair, clip +-5 sigma, strict pre-cutoff)",
+    "architecture": "gbt",
+    "n_features": 21,
+    "artifact": "outputs/artifacts/gold_cluster_uniform_volatility_model.joblib",
+    "locked_oos_period": ["2026-08-17", "2026-11-30"],
+    "locked_oos_metrics": {
+      "n_oos": 317,
+      "accuracy": 0.6151,
+      "macro_f1": 0.6094,
+      "spearman_rho": 0.7154,
+      "spearman_p": 5.53e-51,
+      "tertile_spread": 0.00064,
+      "ece": 0.0886,
+      "best_baseline_acc": 0.4543
+    }
+  }
+}

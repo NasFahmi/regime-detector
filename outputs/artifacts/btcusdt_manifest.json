@@ -1,0 +1,56 @@
+{
+  "locked_at": "2026-12-09",
+  "symbol": "BTCUSDT",
+  "timeframe": "5min",
+  "n_labeled_sessions": 5832,
+  "oos_period": [
+    "2025-11-07",
+    "2026-11-30"
+  ],
+  "model_a_efficiency": {
+    "winner": "futures_rf",
+    "track": "OHLCV+Futures",
+    "n_features": 8,
+    "features": [
+      "volume_zscore",
+      "dow_sin",
+      "ls_ratio_imbalance",
+      "efficiency_ratio",
+      "taker_imbalance_abs",
+      "funding_zscore_30d",
+      "funding_abs",
+      "hurst_exponent"
+    ],
+    "artifact": "outputs/artifacts/btcusdt_efficiency_model.joblib",
+    "oos_metrics": {
+      "accuracy": 0.3645,
+      "macro_f1": 0.3126,
+      "spearman_rho": 0.0793,
+      "spearman_p": 0.006752248308998366,
+      "ece": 0.0006
+    }
+  },
+  "model_b_volatility": {
+    "winner": "futures_gbt",
+    "track": "OHLCV+Futures",
+    "n_features": 8,
+    "features": [
+      "volume_zscore",
+      "dow_sin",
+      "atr_normalized",
+      "sess_asia",
+      "realized_volatility",
+      "sess_ny",
+      "oi_zscore_30d",
+      "oi_change_pct"
+    ],
+    "artifact": "outputs/artifacts/btcusdt_volatility_model.joblib",
+    "oos_metrics": {
+      "accuracy": 0.6278,
+      "macro_f1": 0.6068,
+      "spearman_rho": 0.7464,
+      "spearman_p": 4.070874884406504e-208,
+      "ece": 0.0189
+    }
+  }
+}

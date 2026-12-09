@@ -1,0 +1,64 @@
+{
+  "locked_at": "2026-12-09",
+  "symbol": "ETHUSDT",
+  "timeframe": "5min",
+  "n_labeled_sessions": 4468,
+  "oos_period": [
+    "2026-02-06",
+    "2026-11-30"
+  ],
+  "model_a_efficiency": {
+    "winner": "ohlcv_rf",
+    "track": "OHLCV",
+    "n_features": 8,
+    "features": [
+      "dow_sin",
+      "realized_volatility",
+      "atr_normalized",
+      "sess_ny",
+      "rolling_mean_er",
+      "sess_asia",
+      "er_same_session_lag1",
+      "r2_linear_trend"
+    ],
+    "artifact": "outputs/artifacts/ethusdt_efficiency_model.joblib",
+    "oos_metrics": {
+      "accuracy": 0.3266,
+      "macro_f1": 0.3107,
+      "spearman_rho": 0.0053,
+      "spearman_p": 0.8745172056913951,
+      "ece": 0.0463
+    }
+  },
+  "model_b_volatility": {
+    "winner": "futures_gbt",
+    "track": "OHLCV+Futures",
+    "n_features": 16,
+    "features": [
+      "dow_sin",
+      "volume_zscore",
+      "atr_normalized",
+      "sess_asia",
+      "sess_ny",
+      "realized_volatility",
+      "volume_sum",
+      "shannon_entropy",
+      "funding_abs",
+      "rolling_mean_er",
+      "ls_ratio_imbalance",
+      "oi_zscore_30d",
+      "sess_london",
+      "er_same_session_lag1",
+      "oi_change_pct",
+      "efficiency_ratio"
+    ],
+    "artifact": "outputs/artifacts/ethusdt_volatility_model.joblib",
+    "oos_metrics": {
+      "accuracy": 0.5772,
+      "macro_f1": 0.5535,
+      "spearman_rho": 0.6816,
+      "spearman_p": 3.7960494135713896e-123,
+      "ece": 0.03
+    }
+  }
+}

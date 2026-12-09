@@ -1,0 +1,110 @@
+"""Local HTTP server providing live real-time regime detection API & serving the React.js dashboard."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from src.config import OUTPUT_DIR, PROJECT_ROOT
+from src.realtime import RealtimeRegimeEngine
+
+DASHBOARD_DIST = PROJECT_ROOT / "dashboard-react" / "dist"
+STATIC_DATA_PATH = OUTPUT_DIR / "dashboard" / "dashboard_data.json"
+
+
+def make_handler(engine: RealtimeRegimeEngine):
+    static_bytes = STATIC_DATA_PATH.read_bytes() if STATIC_DATA_PATH.exists() else b"{}"
+
+    class RegimeHandler(BaseHTTPRequestHandler):
+        def _send_cors(self):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+        def _send_json(self, data: bytes | dict, status: int = 200):
+            body = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
+            self.send_response(status)
+            self._send_cors()
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self._send_cors()
+            self.end_headers()
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            path = parsed.path
+            qs = parse_qs(parsed.query)
+
+            if path == "/api/health":
+                return self._send_json({"ok": True, "service": "regime-detector-realtime"})
+
+            if path == "/api/static":
+                return self._send_json(static_bytes)
+
+            if path == "/api/realtime":
+                force = qs.get("force", ["0"])[0] in ("1", "true", "yes")
+                try:
+                    snap = engine.get_realtime_snapshot(force=force)
+                    return self._send_json(snap)
+                except Exception as exc:
+                    return self._send_json({"status": "ERROR", "error": str(exc)}, status=500)
+
+            # Serve React production build from dashboard-react/dist/
+            if DASHBOARD_DIST.exists():
+                rel = path.lstrip("/") or "index.html"
+                target = (DASHBOARD_DIST / rel).resolve()
+                if not str(target).startswith(str(DASHBOARD_DIST.resolve())) or not target.is_file():
+                    target = DASHBOARD_DIST / "index.html"
+                ctype, _ = mimetypes.guess_type(str(target))
+                body = target.read_bytes()
+                self.send_response(200)
+                self._send_cors()
+                self.send_header("Content-Type", ctype or "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            self._send_json({"error": "React build not found yet. Run npm run build in dashboard-react/."}, status=404)
+
+        def log_message(self, fmt, *args):
+            print(f"[API] {self.address_string()} - {fmt % args}", flush=True)
+
+    return RegimeHandler
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run real-time Market Regime Detector API & React Dashboard server.")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+
+    print("[Server] Loading Parquet history & locked production models (PAXG Hybrid, BTCUSDT, ETHUSDT)...", flush=True)
+    engine = RealtimeRegimeEngine()
+    print("[Server] Warming initial live Binance Futures snapshot...", flush=True)
+    snap = engine.get_realtime_snapshot(force=True)
+    print(f"[Server] Live sync OK @ {snap['server_time_utc']} | Active: {snap['clock']['active_label']}", flush=True)
+
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
+    print(f"[Server] Listening on http://{args.host}:{args.port} (API: /api/realtime, /api/static)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
