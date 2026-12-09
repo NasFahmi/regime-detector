@@ -154,3 +154,31 @@ SELECT
 FROM v_forward_test_evaluation
 GROUP BY symbol
 ORDER BY symbol;
+
+-- 6. Retrain-Ready Dataset View: Complete Input Features (JSONB) + Locked Thresholds + Actual Outcomes
+CREATE OR REPLACE VIEW v_retrain_dataset AS
+SELECT
+    p.symbol,
+    p.session_name,
+    p.target_open_utc,
+    p.target_close_utc,
+    p.decision_time_utc,
+    p.er_th_low,
+    p.er_th_high,
+    p.rv_th_low,
+    p.rv_th_high,
+    p.features_json -> 'features' AS input_features,
+    a.actual_er,
+    a.actual_rv,
+    a.actual_eff_class,
+    a.actual_vol_class,
+    a.session_return_pct,
+    a.session_range_pct,
+    a.volume_sum
+FROM regime_predictions p
+INNER JOIN session_actuals a
+    ON p.symbol = a.symbol
+   AND p.session_name = a.session_name
+   AND p.target_open_utc = a.target_open_utc
+WHERE p.forecast_status = 'PUBLISHED_PRE_OPEN'
+ORDER BY p.target_open_utc ASC;

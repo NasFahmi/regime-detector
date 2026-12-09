@@ -86,7 +86,11 @@ def log_upcoming_pre_open(engine: RealtimeRegimeEngine, max_minutes_before_open:
                 "funding_rate_at_decision": tk["live_funding_rate"],
                 "open_interest_at_decision": tk["live_open_interest"],
                 "obs_completeness_pct": ns["obs_completeness_pct"],
-                "features_json": {"obs_bars": ns["obs_bars"], "expected_obs_bars": ns["expected_obs_bars"]},
+                "features_json": {
+                    "obs_bars": ns["obs_bars"],
+                    "expected_obs_bars": ns["expected_obs_bars"],
+                    "features": ns.get("features", {}),
+                },
             }
         )
         logged += 1

@@ -562,6 +562,10 @@ class RealtimeRegimeEngine:
         nxt_eff = self._predict_row(m_cfg["eff_art"], nxt_df, symbol, m_cfg["eff_source"])
         nxt_vol = self._predict_row(m_cfg["vol_art"], nxt_df, symbol, m_cfg["vol_source"])
         lock_status = "READY_PRE_OPEN_LOCK" if nxt["countdown_sec"] <= 600 else "LIVE_PREVIEW_UPDATING"
+        clean_features = {
+            k: (None if (v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v)))) else round(float(v), 8))
+            for k, v in nxt_df.iloc[0].to_dict().items()
+        }
 
         return {
             "symbol": symbol,
@@ -578,6 +582,7 @@ class RealtimeRegimeEngine:
                 "countdown_sec": nxt["countdown_sec"],
                 "lock_status": lock_status,
                 **nxt_meta,
+                "features": clean_features,
                 "efficiency": nxt_eff,
                 "volatility": nxt_vol,
             },
