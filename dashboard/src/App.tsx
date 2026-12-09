@@ -51,9 +51,9 @@ export default function App() {
     try {
       const res = await fetch(`/api/realtime${force ? '?force=1' : ''}`)
       const json: RealtimeSnapshot = await res.json()
-      if (json.status === 'LIVE') {
+      if (json.status === 'LIVE' || json.status === 'STALE_CACHE' || json.status === 'OFFLINE_FALLBACK') {
         setRealtimeData(json)
-        setLiveStatus('LIVE')
+        setLiveStatus(json.status === 'LIVE' ? 'LIVE' : 'OFFLINE CACHE')
       } else {
         setLiveStatus('ERROR')
       }
@@ -103,6 +103,12 @@ export default function App() {
           onManualRefresh={() => fetchRealtime(true)}
           liveStatus={liveStatus}
         />
+
+        {realtimeData?.warning && (
+          <div className="rounded-xl border border-amber-500/35 bg-amber-950/30 px-4 py-2.5 text-xs text-amber-200">
+            <strong>Mode Fallback:</strong> {realtimeData.warning}
+          </div>
+        )}
 
         <nav className="flex gap-2 overflow-x-auto whitespace-nowrap pb-1">
           {TABS.map(({ id, label, icon: Icon }) => {

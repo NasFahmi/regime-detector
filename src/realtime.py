@@ -12,6 +12,7 @@ Produces TWO live detections per pair (PAXGUSDT Gold Hybrid, BTCUSDT, ETHUSDT):
 from __future__ import annotations
 
 import math
+import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -22,6 +23,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import requests
+from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
 
 from src.btc_futures import BTC_FUTURES_EXTRA_COLUMNS, attach_futures_features
@@ -31,6 +33,7 @@ from src.config import (
     DEFAULT_BAR_TF,
     EFFICIENCY_CLASSES,
     FEATURE_COLUMNS,
+    PROJECT_ROOT,
     ROLLING_ER_WINDOW,
     SESSION_BY_NAME,
     SESSIONS,
@@ -45,7 +48,8 @@ from src.features import build_session_dataset, compute_efficiency_ratio, comput
 from src.labeling import add_walkforward_labels
 from src.sessions import resample_ohlcv
 
-FAPI_BASE = "https://fapi.binance.com"
+load_dotenv(PROJECT_ROOT / ".env", override=False)
+FAPI_BASE = os.getenv("BINANCE_FAPI_BASE", "https://fapi.binance.com").rstrip("/")
 SYMBOLS = ("PAXGUSDT", "BTCUSDT", "ETHUSDT")
 LOOKBACK_DAYS_PARQUET = 115  # enough for 252 completed sessions (~84d) + warmup margin
 
@@ -357,23 +361,42 @@ class RealtimeRegimeEngine:
             "probabilities": {art["class_names"][i]: round(float(probs[i]), 4) for i in range(3)},
         }
 
-    def _detect_pair(self, symbol: str, now_utc: pd.Timestamp, clock: dict[str, Any]) -> dict[str, Any]:
+    def _detect_pair(self, symbol: str, now_utc: pd.Timestamp, clock: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
         now_ms = clock["now_ms"]
         base_df = self.base_5m[symbol]
         last_base_ot = int(base_df["open_time"].max())
+        live_err: str | None = None
 
-        # Fetch live 5m delta bars up to NOW and stitch seamlessly
-        delta_df = self._fetch_live_5m_delta(symbol, last_base_ot + 5 * 60 * 1000, now_ms)
-        if not delta_df.empty:
-            df_5m = pd.concat([base_df, delta_df], ignore_index=True)
-            df_5m = df_5m.sort_values("open_time").drop_duplicates("open_time", keep="last").reset_index(drop=True)
-            # Keep trailing 115d updated in cache so next refresh fetches only 1-2 bars!
-            keep_from = now_ms - LOOKBACK_DAYS_PARQUET * 24 * 3600 * 1000
-            self.base_5m[symbol] = df_5m[df_5m["open_time"] >= keep_from].reset_index(drop=True)
-        else:
+        # Fetch live 5m delta bars up to NOW and stitch seamlessly (graceful fallback to local Parquet if blocked/offline)
+        try:
+            delta_df = self._fetch_live_5m_delta(symbol, last_base_ot + 5 * 60 * 1000, now_ms)
+            if not delta_df.empty:
+                df_5m = pd.concat([base_df, delta_df], ignore_index=True)
+                df_5m = df_5m.sort_values("open_time").drop_duplicates("open_time", keep="last").reset_index(drop=True)
+                keep_from = now_ms - LOOKBACK_DAYS_PARQUET * 24 * 3600 * 1000
+                self.base_5m[symbol] = df_5m[df_5m["open_time"] >= keep_from].reset_index(drop=True)
+            else:
+                df_5m = base_df
+            ticker = self._fetch_live_ticker_meta(symbol)
+        except Exception as exc:
+            live_err = f"{type(exc).__name__}: {exc}"
             df_5m = base_df
-
-        ticker = self._fetch_live_ticker_meta(symbol)
+            last_px = float(df_5m["close"].iloc[-1])
+            ref_24h_idx = max(0, len(df_5m) - 288)
+            px_24h = float(df_5m["close"].iloc[ref_24h_idx])
+            chg_24h = (last_px - px_24h) / px_24h * 100.0 if px_24h > 0 else 0.0
+            qvol_24h = float((df_5m["volume"].iloc[ref_24h_idx:] * df_5m["close"].iloc[ref_24h_idx:]).sum())
+            f_cached = self.base_funding.get(symbol)
+            m_cached = self.base_metrics.get(symbol)
+            ticker = {
+                "last_price": last_px,
+                "mark_price": last_px,
+                "change_24h_pct": chg_24h,
+                "quote_vol_24h_usd": qvol_24h,
+                "live_funding_rate": float(f_cached["last_funding_rate"].iloc[-1]) if f_cached is not None and len(f_cached) else 0.0,
+                "next_funding_time_ms": 0,
+                "live_open_interest": float(m_cached["sum_open_interest"].iloc[-1]) if m_cached is not None and len(m_cached) else 0.0,
+            }
 
         # Build completed sessions up to NOW + walk-forward 252-session thresholds
         df_sessions = build_session_dataset(df_5m, timeframe="5min", min_completeness=0.80)
@@ -387,15 +410,24 @@ class RealtimeRegimeEngine:
         df_metrics = None
         if needs_futures:
             bf = self.base_funding[symbol]
-            f_delta = self._fetch_live_funding_delta(symbol, int(bf["calc_time"].max()) + 1)
-            df_funding = pd.concat([bf, f_delta], ignore_index=True).sort_values("calc_time").drop_duplicates("calc_time").reset_index(drop=True)
-            self.base_funding[symbol] = df_funding.tail(400).reset_index(drop=True)
-
             bm = self.base_metrics[symbol]
-            m_live = self._fetch_live_metrics(symbol)
-            df_metrics = pd.concat([bm[["ts_ms", "sum_open_interest", "sum_toptrader_long_short_ratio"]], m_live], ignore_index=True)
-            df_metrics = df_metrics.sort_values("ts_ms").drop_duplicates("ts_ms", keep="last").reset_index(drop=True)
-            self.base_metrics[symbol] = df_metrics.tail(35_000).reset_index(drop=True)
+            if live_err is None:
+                try:
+                    f_delta = self._fetch_live_funding_delta(symbol, int(bf["calc_time"].max()) + 1)
+                    df_funding = pd.concat([bf, f_delta], ignore_index=True).sort_values("calc_time").drop_duplicates("calc_time").reset_index(drop=True)
+                    self.base_funding[symbol] = df_funding.tail(400).reset_index(drop=True)
+
+                    m_live = self._fetch_live_metrics(symbol)
+                    df_metrics = pd.concat([bm[["ts_ms", "sum_open_interest", "sum_toptrader_long_short_ratio"]], m_live], ignore_index=True)
+                    df_metrics = df_metrics.sort_values("ts_ms").drop_duplicates("ts_ms", keep="last").reset_index(drop=True)
+                    self.base_metrics[symbol] = df_metrics.tail(35_000).reset_index(drop=True)
+                except Exception as exc:
+                    live_err = f"{type(exc).__name__}: {exc}"
+                    df_funding = bf
+                    df_metrics = bm[["ts_ms", "sum_open_interest", "sum_toptrader_long_short_ratio"]]
+            else:
+                df_funding = bf
+                df_metrics = bm[["ts_ms", "sum_open_interest", "sum_toptrader_long_short_ratio"]]
 
             df_sessions = attach_futures_features(df_sessions, df_5m, df_funding, df_metrics)
 
@@ -567,26 +599,29 @@ class RealtimeRegimeEngine:
             for k, v in nxt_df.iloc[0].to_dict().items()
         }
 
-        return {
-            "symbol": symbol,
-            "model_mode": m_cfg["mode"],
-            "eff_status": m_cfg["eff_status"],
-            "vol_status": m_cfg["vol_status"],
-            "last_bar_utc": pd.Timestamp(int(df_5m["open_time"].iloc[-1]), unit="ms", tz="UTC").isoformat(),
-            "ticker": ticker,
-            "locked_252_thresholds": locked_th,
-            "current_session_live": current_session_live,
-            "next_session_forecast": {
-                "session": nxt["name"],
-                "target_open_utc": nxt["open_utc"],
-                "countdown_sec": nxt["countdown_sec"],
-                "lock_status": lock_status,
-                **nxt_meta,
-                "features": clean_features,
-                "efficiency": nxt_eff,
-                "volatility": nxt_vol,
+        return (
+            {
+                "symbol": symbol,
+                "model_mode": m_cfg["mode"],
+                "eff_status": m_cfg["eff_status"],
+                "vol_status": m_cfg["vol_status"],
+                "last_bar_utc": pd.Timestamp(int(df_5m["open_time"].iloc[-1]), unit="ms", tz="UTC").isoformat(),
+                "ticker": ticker,
+                "locked_252_thresholds": locked_th,
+                "current_session_live": current_session_live,
+                "next_session_forecast": {
+                    "session": nxt["name"],
+                    "target_open_utc": nxt["open_utc"],
+                    "countdown_sec": nxt["countdown_sec"],
+                    "lock_status": lock_status,
+                    **nxt_meta,
+                    "features": clean_features,
+                    "efficiency": nxt_eff,
+                    "volatility": nxt_vol,
+                },
             },
-        }
+            live_err,
+        )
 
     def get_realtime_snapshot(self, force: bool = False) -> dict[str, Any]:
         with self._lock:
@@ -603,15 +638,31 @@ class RealtimeRegimeEngine:
 
             clock = get_session_clock_state(now_utc)
             pairs_out = {}
+            errors = []
             for sym in SYMBOLS:
-                pairs_out[sym] = self._detect_pair(sym, now_utc, clock)
+                res, err = self._detect_pair(sym, now_utc, clock)
+                pairs_out[sym] = res
+                if err:
+                    errors.append(f"{sym}: {err}")
 
-            payload = {
-                "status": "LIVE",
-                "server_time_utc": now_utc.isoformat(),
-                "clock": clock,
-                "pairs": pairs_out,
-            }
+            if errors:
+                payload = {
+                    "status": "OFFLINE_FALLBACK",
+                    "warning": (
+                        "Koneksi ke fapi.binance.com diblokir ISP/DNS atau offline (SSLError/Network). "
+                        "Menampilkan data Parquet lokal terakhir — aktifkan VPN/Cloudflare WARP atau jalankan di VPS luar negeri untuk feed live."
+                    ),
+                    "server_time_utc": now_utc.isoformat(),
+                    "clock": clock,
+                    "pairs": pairs_out,
+                }
+            else:
+                payload = {
+                    "status": "LIVE",
+                    "server_time_utc": now_utc.isoformat(),
+                    "clock": clock,
+                    "pairs": pairs_out,
+                }
             self._last_payload = payload
             self._last_fetch_mono = time.monotonic()
             return payload

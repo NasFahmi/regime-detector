@@ -134,7 +134,10 @@ def main() -> int:
     engine = RealtimeRegimeEngine()
     print("[Server] Warming initial live Binance Futures snapshot...", flush=True)
     snap = engine.get_realtime_snapshot(force=True)
-    print(f"[Server] Live sync OK @ {snap['server_time_utc']} | Active: {snap['clock']['active_label']}", flush=True)
+    if snap.get("status") == "LIVE":
+        print(f"[Server] Live sync OK @ {snap['server_time_utc']} | Active: {snap['clock']['active_label']}", flush=True)
+    else:
+        print(f"[Server WARN] Started in {snap.get('status')} mode: {snap.get('warning')}", flush=True)
 
     if args.with_recorder and is_db_configured():
         _start_forward_test_recorder(engine)

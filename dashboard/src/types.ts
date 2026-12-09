@@ -91,6 +91,7 @@ export interface RealtimePairPayload {
 
 export interface RealtimeSnapshot {
   status: string
+  warning?: string
   server_time_utc: string
   pairs: Record<PairSymbol, RealtimePairPayload>
 }
