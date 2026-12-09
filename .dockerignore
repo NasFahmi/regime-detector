@@ -1,0 +1,28 @@
+# Python & local virtualenv
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node modules & local build caches (rebuilt cleanly in Stage 1)
+dashboard/node_modules/
+dashboard/dist/
+dashboard-react/
+
+# Heavy raw & historical datasets (optional read-only mount in docker-compose)
+data/
+outputs/artifacts/*.parquet
+outputs/artifacts/oos_audit/
+outputs/charts/
+outputs/reports/
+
+# Secrets, OS & git metadata
+.env
+.env.*
+!.env.example
+.git/
+.DS_Store
+*.log
+tests/
+data-retrival/

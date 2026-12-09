@@ -154,44 +154,56 @@ class RealtimeRegimeEngine:
         self._load_initial_state()
 
     def _load_initial_state(self) -> None:
+        now_ms = int(time.time() * 1000)
+        bootstrap_start_ms = now_ms - 100 * 24 * 3600 * 1000  # 100 days covers 252+ sessions if no local Parquet
+
         for sym in SYMBOLS:
-            # Load only trailing ~115 days from M1 parquet -> resample to 5m once
             pq_path = self.parquet_dir / sym / f"{sym}_merged.parquet"
-            df_m1 = pd.read_parquet(
-                pq_path,
-                columns=["open_time", "open", "high", "low", "close", "volume", "close_time", "taker_buy_base"],
-            )
-            max_ot = int(df_m1["open_time"].max())
-            cutoff_ot = max_ot - LOOKBACK_DAYS_PARQUET * 24 * 3600 * 1000
-            df_m1 = df_m1[df_m1["open_time"] >= cutoff_ot].sort_values("open_time").drop_duplicates("open_time")
+            if pq_path.exists():
+                df_m1 = pd.read_parquet(
+                    pq_path,
+                    columns=["open_time", "open", "high", "low", "close", "volume", "close_time", "taker_buy_base"],
+                )
+                max_ot = int(df_m1["open_time"].max())
+                cutoff_ot = max_ot - LOOKBACK_DAYS_PARQUET * 24 * 3600 * 1000
+                df_m1 = df_m1[df_m1["open_time"] >= cutoff_ot].sort_values("open_time").drop_duplicates("open_time")
 
-            # Resample M1 -> 5m preserving taker_buy_base
-            tmp = df_m1.copy()
-            tmp["dt"] = pd.to_datetime(tmp["open_time"], unit="ms", utc=True)
-            tmp = tmp.set_index("dt")
-            df_5m = tmp.resample("5min", label="left", closed="left").agg(
-                open_time=("open_time", "first"),
-                open=("open", "first"),
-                high=("high", "max"),
-                low=("low", "min"),
-                close=("close", "last"),
-                volume=("volume", "sum"),
-                close_time=("close_time", "last"),
-                taker_buy_base=("taker_buy_base", "sum"),
-            ).dropna(subset=["open", "close"]).reset_index(drop=True)
-            df_5m["open_time"] = df_5m["open_time"].astype("int64")
-            df_5m["close_time"] = df_5m["close_time"].astype("int64")
-            self.base_5m[sym] = df_5m
+                tmp = df_m1.copy()
+                tmp["dt"] = pd.to_datetime(tmp["open_time"], unit="ms", utc=True)
+                tmp = tmp.set_index("dt")
+                df_5m = tmp.resample("5min", label="left", closed="left").agg(
+                    open_time=("open_time", "first"),
+                    open=("open", "first"),
+                    high=("high", "max"),
+                    low=("low", "min"),
+                    close=("close", "last"),
+                    volume=("volume", "sum"),
+                    close_time=("close_time", "last"),
+                    taker_buy_base=("taker_buy_base", "sum"),
+                ).dropna(subset=["open", "close"]).reset_index(drop=True)
+                df_5m["open_time"] = df_5m["open_time"].astype("int64")
+                df_5m["close_time"] = df_5m["close_time"].astype("int64")
+                self.base_5m[sym] = df_5m
+                hist_cutoff = cutoff_ot
+            else:
+                print(f"[Realtime] No local Parquet for {sym}; bootstrapping trailing 100d 5m bars from Binance API...", flush=True)
+                self.base_5m[sym] = self._fetch_live_5m_delta(sym, bootstrap_start_ms, now_ms)
+                hist_cutoff = bootstrap_start_ms
 
-            # Funding & metrics for BTCUSDT / ETHUSDT
+            # Funding & metrics for BTCUSDT / ETHUSDT (local Parquet or live API bootstrap)
             f_path = self.parquet_dir / sym / f"{sym}_funding.parquet"
             m_path = self.parquet_dir / sym / f"{sym}_metrics.parquet"
             if f_path.exists():
                 fdf = pd.read_parquet(f_path)
-                self.base_funding[sym] = fdf[fdf["calc_time"] >= cutoff_ot].reset_index(drop=True)
+                self.base_funding[sym] = fdf[fdf["calc_time"] >= hist_cutoff].reset_index(drop=True)
+            elif sym in ("BTCUSDT", "ETHUSDT"):
+                self.base_funding[sym] = self._fetch_live_funding_delta(sym, bootstrap_start_ms)
+
             if m_path.exists():
                 mdf = pd.read_parquet(m_path)
-                self.base_metrics[sym] = mdf[mdf["ts_ms"] >= cutoff_ot].reset_index(drop=True)
+                self.base_metrics[sym] = mdf[mdf["ts_ms"] >= hist_cutoff].reset_index(drop=True)
+            elif sym in ("BTCUSDT", "ETHUSDT"):
+                self.base_metrics[sym] = self._fetch_live_metrics(sym)
 
             # Load locked production artifacts (PAXGUSDT = Gold Hybrid!)
             if sym == "PAXGUSDT":

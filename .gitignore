@@ -38,12 +38,12 @@ data/futures-history/
 *.csv
 
 # ==========================================
-# Generated Binary Model Artifacts & Temp Charts
-# (Keep lightweight JSON manifests & Markdown reports trackable)
+# Generated Intermediate Artifacts
+# Keep trained production models (*.joblib), manifests (*_manifest.json),
+# dashboard_data.json (~39 KB), and Markdown reports trackable for 1-click Docker deploy.
 # ==========================================
-outputs/artifacts/*.joblib
+outputs/artifacts/oos_audit/
 outputs/dashboard/index.html
-outputs/dashboard/dashboard_data.json
 
 # ==========================================
 # Secrets, Logs & OS / Editor Files

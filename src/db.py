@@ -35,12 +35,24 @@ def is_db_configured() -> bool:
     return get_database_url() is not None
 
 
-def init_schema() -> None:
+def init_schema(retries: int = 10, delay_sec: float = 2.0) -> None:
+    import time
+
     sql = SCHEMA_PATH.read_text(encoding="utf-8")
-    with _connect() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql)
-        conn.commit()
+    last_err: Exception | None = None
+    for attempt in range(1, retries + 1):
+        try:
+            with _connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql)
+                conn.commit()
+            return
+        except Exception as exc:
+            last_err = exc
+            if attempt < retries:
+                time.sleep(delay_sec)
+    if last_err is not None:
+        raise last_err
 
 
 def upsert_prediction(rec: dict[str, Any]) -> None:
@@ -134,7 +146,7 @@ def fetch_unsettled_predictions() -> list[dict[str, Any]]:
        AND p.session_name = a.session_name
        AND p.target_open_utc = a.target_open_utc
     WHERE p.forecast_status = 'PUBLISHED_PRE_OPEN'
-      AND p.target_close_utc <= NOW()
+      AND p.target_close_utc <= NOW() - INTERVAL '2 minutes'
       AND a.id IS NULL
     ORDER BY p.target_open_utc ASC;
     """

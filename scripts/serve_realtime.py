@@ -5,12 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import os
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from src.config import OUTPUT_DIR, PROJECT_ROOT
-from src.db import fetch_forward_test_dashboard
+from src.db import fetch_forward_test_dashboard, init_schema, is_db_configured
 from src.realtime import RealtimeRegimeEngine
 
 DASHBOARD_DIST = (
@@ -91,10 +94,40 @@ def make_handler(engine: RealtimeRegimeEngine):
     return RegimeHandler
 
 
+def _start_forward_test_recorder(engine: RealtimeRegimeEngine) -> None:
+    """Background daemon thread recording pre-open predictions & settling actuals into PostgreSQL 24/7."""
+    from scripts.forward_test_worker import log_upcoming_pre_open, settle_finished_sessions
+
+    def _run():
+        try:
+            init_schema(retries=15, delay_sec=2.0)
+            print("[Recorder] PostgreSQL schema ready — 24/7 forward-test recorder ACTIVE.", flush=True)
+        except Exception as exc:
+            print(f"[Recorder WARN] Could not initialize PostgreSQL schema: {exc}", flush=True)
+            return
+
+        while True:
+            try:
+                log_upcoming_pre_open(engine, max_minutes_before_open=5)
+                settle_finished_sessions(engine)
+            except Exception as exc:
+                print(f"[Recorder ERROR] {exc}", flush=True)
+            time.sleep(60)
+
+    t = threading.Thread(target=_run, name="pg-forward-test-recorder", daemon=True)
+    t.start()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run real-time Market Regime Detector API & React Dashboard server.")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--host", default=os.getenv("HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.getenv("PORT", "8765")))
+    parser.add_argument(
+        "--with-recorder",
+        action="store_true",
+        default=os.getenv("ENABLE_FORWARD_TEST_RECORDER", "1") in ("1", "true", "yes"),
+        help="Auto-record pre-open predictions & settle actuals to PostgreSQL when DATABASE_URL is set.",
+    )
     args = parser.parse_args()
 
     print("[Server] Loading Parquet history & locked production models (PAXG Hybrid, BTCUSDT, ETHUSDT)...", flush=True)
@@ -103,8 +136,13 @@ def main() -> int:
     snap = engine.get_realtime_snapshot(force=True)
     print(f"[Server] Live sync OK @ {snap['server_time_utc']} | Active: {snap['clock']['active_label']}", flush=True)
 
+    if args.with_recorder and is_db_configured():
+        _start_forward_test_recorder(engine)
+    elif args.with_recorder:
+        print("[Recorder] DATABASE_URL not set — skipping PostgreSQL forward-test logging.", flush=True)
+
     server = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
-    print(f"[Server] Listening on http://{args.host}:{args.port} (API: /api/realtime, /api/static)", flush=True)
+    print(f"[Server] Listening on http://{args.host}:{args.port} (API: /api/realtime, /api/static, /api/forward-test)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -1,0 +1,45 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: regime-detector-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-regime}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme_strong_password}
+      POSTGRES_DB: ${POSTGRES_DB:-regime_detector}
+      TZ: UTC
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-regime} -d ${POSTGRES_DB:-regime_detector}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  regime-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: regime-detector-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8765
+      TZ: UTC
+      ENABLE_FORWARD_TEST_RECORDER: "1"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-regime}:${POSTGRES_PASSWORD:-changeme_strong_password}@postgres:5432/${POSTGRES_DB:-regime_detector}
+    ports:
+      - "${APP_PORT:-8765}:8765"
+    # Optional fast-boot volume: if ./data/parquet is missing on a fresh VPS,
+    # RealtimeRegimeEngine automatically bootstraps the trailing 100d from Binance API.
+    volumes:
+      - ./data/parquet:/app/data/parquet:ro
+
+volumes:
+  pg_data:

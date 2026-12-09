@@ -85,7 +85,10 @@ def test_inference_miss_the_open_guard():
     """PRD §8/§13: Forecast at or after target session open must be DISCARDED_MISSED_OPEN, and PAXGUSDT defaults to gold_hybrid."""
     from src.inference import forecast_session
 
-    pre = forecast_session("PAXGUSDT", decision_time_utc=pd.Timestamp("2026-11-30T11:55:00Z"))
+    latest = forecast_session("PAXGUSDT")
+    t_open = pd.Timestamp(latest["target_open_utc"])
+
+    pre = forecast_session("PAXGUSDT", decision_time_utc=t_open - pd.Timedelta(minutes=5))
     assert pre["status"] == "PUBLISHED_PRE_OPEN"
     assert pre["model_mode"] == "gold_hybrid"
     assert pre["efficiency_forecast"]["source"] == "paxgusdt_standalone"
@@ -93,7 +96,7 @@ def test_inference_miss_the_open_guard():
     assert 0.0 <= pre["efficiency_forecast"]["gauge_score_0_100"] <= 100.0
     assert 0.0 <= pre["volatility_forecast"]["gauge_score_0_100"] <= 100.0
 
-    late = forecast_session("PAXGUSDT", decision_time_utc=pd.Timestamp("2026-11-30T12:00:00Z"))
+    late = forecast_session("PAXGUSDT", decision_time_utc=t_open)
     assert late["status"] == "DISCARDED_MISSED_OPEN"
 
 
@@ -101,13 +104,16 @@ def test_btcusdt_futures_inference():
     """Verify locked BTCUSDT futures-enhanced models run cleanly in pre-open & miss-open modes."""
     from src.inference import forecast_session
 
-    pre = forecast_session("BTCUSDT", decision_time_utc=pd.Timestamp("2026-11-30T11:55:00Z"))
+    latest = forecast_session("BTCUSDT")
+    t_open = pd.Timestamp(latest["target_open_utc"])
+
+    pre = forecast_session("BTCUSDT", decision_time_utc=t_open - pd.Timedelta(minutes=5))
     assert pre["status"] == "PUBLISHED_PRE_OPEN"
     assert pre["model_mode"] == "standalone"
     assert 0.0 <= pre["efficiency_forecast"]["gauge_score_0_100"] <= 100.0
     assert 0.0 <= pre["volatility_forecast"]["gauge_score_0_100"] <= 100.0
 
-    late = forecast_session("BTCUSDT", decision_time_utc=pd.Timestamp("2026-11-30T12:00:00Z"))
+    late = forecast_session("BTCUSDT", decision_time_utc=t_open)
     assert late["status"] == "DISCARDED_MISSED_OPEN"
 
 
@@ -115,11 +121,14 @@ def test_ethusdt_futures_inference():
     """Verify locked ETHUSDT models run cleanly in pre-open & miss-open modes."""
     from src.inference import forecast_session
 
-    pre = forecast_session("ETHUSDT", decision_time_utc=pd.Timestamp("2026-11-30T11:55:00Z"))
+    latest = forecast_session("ETHUSDT")
+    t_open = pd.Timestamp(latest["target_open_utc"])
+
+    pre = forecast_session("ETHUSDT", decision_time_utc=t_open - pd.Timedelta(minutes=5))
     assert pre["status"] == "PUBLISHED_PRE_OPEN"
     assert pre["model_mode"] == "standalone"
     assert 0.0 <= pre["efficiency_forecast"]["gauge_score_0_100"] <= 100.0
     assert 0.0 <= pre["volatility_forecast"]["gauge_score_0_100"] <= 100.0
 
-    late = forecast_session("ETHUSDT", decision_time_utc=pd.Timestamp("2026-11-30T12:00:00Z"))
+    late = forecast_session("ETHUSDT", decision_time_utc=t_open)
     assert late["status"] == "DISCARDED_MISSED_OPEN"
