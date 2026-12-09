@@ -60,5 +60,11 @@
       "spearman_p": 3.7960494135713896e-123,
       "ece": 0.03
     }
-  }
+  },
+  "production_refit_at_utc": "2026-12-09T09:41:55.548893+00:00",
+  "production_train_rows": 4493,
+  "production_train_range": [
+    "2021-12-16 07:00",
+    "2026-12-09 00:00"
+  ]
 }

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { Radio, BarChart3, LineChart, Clock, Layers } from 'lucide-react'
+import { Radio, BarChart3, LineChart, Clock, Layers, Database } from 'lucide-react'
 import type { RealtimeSnapshot, StaticDashboardData } from './types'
 import { computeLiveSessionClock } from './utils/sessionClock'
 import { LiveClockBanner } from './components/LiveClockBanner'
 import { RealtimeDetectorTab } from './components/RealtimeDetectorTab'
+import { ForwardTestTab } from './components/ForwardTestTab'
 import {
   OosScoreboardTab,
   DeepDiveTab,
@@ -11,14 +12,15 @@ import {
   FeatureDriversTab,
 } from './components/OosAnalyticsTabs'
 
-type TabId = 'realtime' | 'scoreboard' | 'deepdive' | 'hourly' | 'features'
+type TabId = 'realtime' | 'forwardtest' | 'scoreboard' | 'deepdive' | 'hourly' | 'features'
 
 const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'realtime', label: '1. Real-Time Detector', icon: Radio },
-  { id: 'scoreboard', label: '2. OOS Scoreboard', icon: BarChart3 },
-  { id: 'deepdive', label: '3. Deep Dive & Kalibrasi', icon: LineChart },
-  { id: 'hourly', label: '4. Profil 24 Jam UTC', icon: Clock },
-  { id: 'features', label: '5. Feature Drivers', icon: Layers },
+  { id: 'forwardtest', label: '2. Forward-Test DB', icon: Database },
+  { id: 'scoreboard', label: '3. OOS Scoreboard', icon: BarChart3 },
+  { id: 'deepdive', label: '4. Deep Dive & Kalibrasi', icon: LineChart },
+  { id: 'hourly', label: '5. Profil 24 Jam UTC', icon: Clock },
+  { id: 'features', label: '6. Feature Drivers', icon: Layers },
 ]
 
 export default function App() {
@@ -126,6 +128,7 @@ export default function App() {
           {activeTab === 'realtime' && (
             <RealtimeDetectorTab realtimeData={realtimeData} isLoading={isRefreshing} />
           )}
+          {activeTab === 'forwardtest' && <ForwardTestTab />}
           {activeTab === 'scoreboard' && <OosScoreboardTab staticData={staticData} />}
           {activeTab === 'deepdive' && <DeepDiveTab staticData={staticData} />}
           {activeTab === 'hourly' && <HourlyProfileTab staticData={staticData} />}

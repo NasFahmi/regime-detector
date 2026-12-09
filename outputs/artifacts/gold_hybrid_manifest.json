@@ -9,7 +9,10 @@
     "architecture": "logreg_l2_trimmed",
     "n_features": 9,
     "artifact": "outputs/artifacts/paxgusdt_efficiency_model.joblib",
-    "locked_oos_period": ["2026-08-17", "2026-11-30"],
+    "locked_oos_period": [
+      "2026-08-17",
+      "2026-11-30"
+    ],
     "locked_oos_metrics": {
       "n_oos": 317,
       "accuracy": 0.3722,
@@ -19,17 +22,30 @@
       "tertile_spread": 0.03004,
       "ece": 0.0221,
       "best_baseline_acc": 0.3438
-    }
+    },
+    "production_train_range": [
+      "2025-06-21 00:00",
+      "2026-12-09 00:00"
+    ],
+    "production_train_rows": 1609
   },
   "model_b_volatility": {
     "strategy": "gold_cluster_uniform",
-    "training_pool": ["XAUUSD", "PAXGUSDT", "XAUUSDT", "XAUTUSDT"],
+    "training_pool": [
+      "XAUUSD",
+      "PAXGUSDT",
+      "XAUUSDT",
+      "XAUTUSDT"
+    ],
     "training_rows_purged": 5110,
     "normalization": "PerPairNormalizer (StandardScaler per pair, clip +-5 sigma, strict pre-cutoff)",
     "architecture": "gbt",
     "n_features": 21,
     "artifact": "outputs/artifacts/gold_cluster_uniform_volatility_model.joblib",
-    "locked_oos_period": ["2026-08-17", "2026-11-30"],
+    "locked_oos_period": [
+      "2026-08-17",
+      "2026-11-30"
+    ],
     "locked_oos_metrics": {
       "n_oos": 317,
       "accuracy": 0.6151,
@@ -39,6 +55,32 @@
       "tertile_spread": 0.00064,
       "ece": 0.0886,
       "best_baseline_acc": 0.4543
+    },
+    "production_train_rows_total": 6183,
+    "production_train_rows_by_symbol": {
+      "XAUUSD": 3227,
+      "PAXGUSDT": 1609,
+      "XAUUSDT": 832,
+      "XAUTUSDT": 515
+    },
+    "production_train_ranges_by_symbol": {
+      "XAUUSD": [
+        "2021-08-06",
+        "2026-08-27"
+      ],
+      "PAXGUSDT": [
+        "2025-06-21",
+        "2026-12-09"
+      ],
+      "XAUUSDT": [
+        "2026-03-07",
+        "2026-12-09"
+      ],
+      "XAUTUSDT": [
+        "2026-06-20",
+        "2026-12-09"
+      ]
     }
-  }
+  },
+  "production_refit_at_utc": "2026-12-09T09:41:41.977124+00:00"
 }

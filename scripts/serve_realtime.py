@@ -10,9 +10,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from src.config import OUTPUT_DIR, PROJECT_ROOT
+from src.db import fetch_forward_test_dashboard
 from src.realtime import RealtimeRegimeEngine
 
-DASHBOARD_DIST = PROJECT_ROOT / "dashboard-react" / "dist"
+DASHBOARD_DIST = (
+    PROJECT_ROOT / "dashboard" / "dist"
+    if (PROJECT_ROOT / "dashboard" / "dist").exists()
+    else PROJECT_ROOT / "dashboard-react" / "dist"
+)
 STATIC_DATA_PATH = OUTPUT_DIR / "dashboard" / "dashboard_data.json"
 
 
@@ -50,6 +55,9 @@ def make_handler(engine: RealtimeRegimeEngine):
 
             if path == "/api/static":
                 return self._send_json(static_bytes)
+
+            if path == "/api/forward-test":
+                return self._send_json(fetch_forward_test_dashboard(limit_recent=50))
 
             if path == "/api/realtime":
                 force = qs.get("force", ["0"])[0] in ("1", "true", "yes")
