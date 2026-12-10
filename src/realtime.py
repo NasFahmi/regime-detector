@@ -338,14 +338,16 @@ class RealtimeRegimeEngine:
         return merged
 
     def _predict_row(self, art: dict[str, Any], row_df: pd.DataFrame, symbol: str, source: str) -> dict[str, Any]:
+        # Fill any residual NaN/Inf defensively so LogisticRegression never raises on edge-case windows
+        safe_df = row_df.replace([np.inf, -np.inf], np.nan).fillna(0.0)
         if "normalizer" in art and "winner_clf" in art:
-            X = art["normalizer"].transform_df(symbol, row_df)
+            X = np.nan_to_num(art["normalizer"].transform_df(symbol, safe_df), nan=0.0, posinf=0.0, neginf=0.0)
             probs = art["winner_clf"].predict_proba(X)[0]
             mname = art["winner_arch"]
             n_feat = len(art["feature_cols"])
         else:
             cols = art["winner_features"]
-            X = row_df[cols].to_numpy(dtype=np.float64)
+            X = np.nan_to_num(safe_df[cols].to_numpy(dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
             probs = art["winner_model"].predict_proba(X)[0]
             mname = art["winner_name"]
             n_feat = len(cols)
@@ -464,20 +466,22 @@ class RealtimeRegimeEngine:
 
             i0 = int(np.searchsorted(open_times, obs_start, side="left"))
             i1 = int(np.searchsorted(open_times, obs_end, side="left"))
-            # Use closed bars strictly before cutoff_ms
-            if i1 - i0 < 6:
-                # Fallback to trailing 36 bars (3 hours) before cutoff if window just started
-                i1 = int(np.searchsorted(open_times, cutoff_ms, side="left"))
-                i0 = max(0, i1 - 36)
-
-            feats = extract_window_features(opens[i0:i1], highs[i0:i1], lows[i0:i1], closes[i0:i1], volumes[i0:i1])
-            obs_bars_collected = i1 - i0
+            obs_bars_collected = max(0, i1 - i0)
             expected_obs_bars = (spec.obs_end_hour - spec.obs_start_hour) * 12
 
-            # Scale volume_sum proportionally if observation window is still partially underway so volume_zscore is unbiased!
+            # Ensure >= 24 closed 5m bars so Hurst (>=20) and Fractal Dim (>=16) never return NaN
+            if (i1 - i0) < 24:
+                if i1 == 0 or i1 <= i0:
+                    i1 = int(np.searchsorted(open_times, cutoff_ms, side="left"))
+                i0 = max(0, i1 - 24)
+
+            feats = extract_window_features(opens[i0:i1], highs[i0:i1], lows[i0:i1], closes[i0:i1], volumes[i0:i1])
+
+            # Scale volume_sum proportionally to expected session length when window is partial
+            used_completeness = min(1.0, (i1 - i0) / max(1, expected_obs_bars))
+            if 0.05 < used_completeness < 0.95:
+                feats["volume_sum"] = feats["volume_sum"] / used_completeness
             obs_completeness = min(1.0, obs_bars_collected / max(1, expected_obs_bars))
-            if 0.15 < obs_completeness < 0.95:
-                feats["volume_sum"] = feats["volume_sum"] / obs_completeness
 
             # Historical causal features strictly from completed sessions <= cutoff_ms
             comp_before = df_sessions[df_sessions["target_close"] <= cutoff_ms].sort_values("target_close")

@@ -132,3 +132,20 @@ def test_ethusdt_futures_inference():
 
     late = forecast_session("ETHUSDT", decision_time_utc=t_open)
     assert late["status"] == "DISCARDED_MISSED_OPEN"
+
+
+def test_realtime_partial_window_no_nan():
+    """Ensure realtime detector never throws NaN error when observation window has < 20 bars (e.g., 13:22 UTC)."""
+    from src.realtime import RealtimeRegimeEngine, get_session_clock_state
+
+    eng = RealtimeRegimeEngine()
+    # Simulate 13:22 UTC (16 bars into NY observation window)
+    last_day = pd.Timestamp(int(eng.base_5m["PAXGUSDT"]["open_time"].max()), unit="ms", tz="UTC").floor("D")
+    edge_utc = last_day + pd.Timedelta(hours=13, minutes=22)
+    clock = get_session_clock_state(edge_utc)
+
+    for sym in ("PAXGUSDT", "BTCUSDT", "ETHUSDT"):
+        res, _ = eng._detect_pair(sym, edge_utc, clock)
+        ns = res["next_session_forecast"]
+        assert 0.0 <= ns["efficiency"]["gauge_score_0_100"] <= 100.0
+        assert 0.0 <= ns["volatility"]["gauge_score_0_100"] <= 100.0
